@@ -7,6 +7,8 @@ use mirrors_lan::{Network, start_https};
 use reqwest::{Certificate, Client, StatusCode, header};
 use serde_json::{Value, json};
 
+const JPEG_STREAM: &str = "application/vnd.mirrors.frames";
+
 async fn post(client: &Client, origin: &str, path: &str, token: &str) -> reqwest::Response {
     client
         .post(format!("{origin}{path}"))
@@ -51,6 +53,16 @@ async fn approved_browser_gets_frames_until_sharing_stops_or_it_is_revoked() {
     assert_eq!(
         client.get(&frame).send().await.unwrap().status(),
         StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        client
+            .get(&frame)
+            .header(header::ACCEPT, JPEG_STREAM)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED,
     );
     let invite = lan.invite().unwrap();
     let token = invite.split_once("#pair=").unwrap().1;
@@ -141,7 +153,27 @@ async fn approved_browser_gets_frames_until_sharing_stops_or_it_is_revoked() {
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.bytes().await.unwrap().as_ref(), &[7, 8, 9]);
 
+    let mut stream = client
+        .get(&frame)
+        .header(header::COOKIE, cookie)
+        .header(header::ACCEPT, JPEG_STREAM)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stream.headers()[header::CONTENT_TYPE], JPEG_STREAM);
+    let mut packet = Vec::new();
+    while packet.len() < 7 {
+        packet.extend_from_slice(&stream.chunk().await.unwrap().unwrap());
+    }
+    assert_eq!(packet, [0, 0, 0, 3, 7, 8, 9]);
+    reloaded.publish(generation, vec![10, 11]);
+    packet.clear();
+    while packet.len() < 6 {
+        packet.extend_from_slice(&stream.chunk().await.unwrap().unwrap());
+    }
+    assert_eq!(packet, [0, 0, 0, 2, 10, 11]);
     reloaded.revoke(&reloaded.devices()[0]).unwrap();
+    assert!(stream.chunk().await.unwrap().is_none());
     assert_eq!(
         client
             .get(&frame)

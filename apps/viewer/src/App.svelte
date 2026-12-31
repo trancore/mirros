@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { jpegStreamType, readJpegStream } from './jpeg-stream';
   import { applyTheme, restoreTheme, themeOptions, type Theme } from '../../theme';
 
   const controlsIdleMs = 3000;
@@ -99,15 +100,29 @@
     async function request(path: string, token?: string) {
       const controller = new AbortController();
       active = controller;
-      const deadline = setTimeout(() => controller.abort(), 1800);
+      let deadline = setTimeout(() => controller.abort(), 1800);
       try {
         const response = await fetch(path, {
           method: token ? 'POST' : 'GET',
-          headers: token ? { 'Content-Type': 'application/json' } : undefined,
+          headers: token ? { 'Content-Type': 'application/json' } : { Accept: jpegStreamType },
           body: token ? JSON.stringify({ token }) : undefined,
           cache: 'no-store',
           signal: controller.signal,
         });
+        if (response.ok && response.body && response.headers.get('content-type') === jpegStreamType) {
+          await readJpegStream(response.body, (jpeg) => {
+            clearTimeout(deadline);
+            deadline = setTimeout(() => controller.abort(), 1800);
+            if (closed || document.hidden) return;
+            if (jpeg) {
+              paint(new Blob([jpeg], { type: 'image/jpeg' }), '');
+              status = 'live';
+            } else if (picture) {
+              lastFrame = performance.now();
+            }
+          });
+          return { status: 205, frame: null, jpeg: null, pair: null };
+        }
         const frame = response.headers.get('x-frame-sequence');
         return {
           status: response.status,
@@ -169,7 +184,8 @@
             delay = 0;
           } else {
             clearPicture();
-            if (result.status === 401) status = 'needsPairing';
+            if (result.status === 205) { status = 'connecting'; delay = 0; }
+            else if (result.status === 401) status = 'needsPairing';
             else if (result.status === 409) status = 'stopped';
             else status = 'offline';
           }
@@ -183,7 +199,10 @@
     }
 
     function onVisibility() {
-      if (document.hidden) clearPicture();
+      if (document.hidden) {
+        active?.abort();
+        clearPicture();
+      }
     }
     function onFullscreen() {
       fullscreen = Boolean(document.fullscreenElement);
