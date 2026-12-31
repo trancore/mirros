@@ -1,0 +1,23 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "mirrors",
+  "version": "0.1.5",
+  "identifier": "jp.trancore.mirrors",
+  "build": {
+    "beforeDevCommand": "pnpm --filter @mirrors/viewer build && pnpm dev",
+    "beforeBuildCommand": "pnpm --filter @mirrors/viewer build && pnpm build",
+    "devUrl": "http://127.0.0.1:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{"label": "main", "title": "mirrors", "width": 720, "height": 780, "minWidth": 490, "minHeight": 540}],
+    "security": {"csp": "default-src 'self'; img-src 'self' data:; style-src 'self'; connect-src ipc: http://ipc.localhost"}
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
+    "resources": {"../../viewer/dist/": "viewer/"},
+    "windows": {"nsis": {"installMode": "perMachine", "installerHooks": "installer.nsh"}}
+  }
+}

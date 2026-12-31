@@ -1,0 +1,4 @@
+[workspace]
+members = ["crates/lan", "apps/desktop/src-tauri"]
+default-members = ["crates/lan"]
+resolver = "3"

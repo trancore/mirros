@@ -1,0 +1,11 @@
+{
+  "name": "mirrors",
+  "private": true,
+  "packageManager": "pnpm@12.31.0",
+  "scripts": {
+    "build": "pnpm --filter @mirrors/viewer build && pnpm --filter @mirrors/desktop build",
+    "check": "pnpm -r check",
+    "test": "pnpm --filter @mirrors/viewer test",
+    "bundle:windows": "pnpm --filter @mirrors/desktop tauri build --target x86_64-pc-windows-msvc"
+  }
+}

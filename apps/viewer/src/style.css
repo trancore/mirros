@@ -1,0 +1,71 @@
+:root { font-family: system-ui, sans-serif; color-scheme: dark; color: #f3f6fc; background: #080b10; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { width: 100%; height: 100vh; height: 100dvh; position: relative; overflow: hidden; background: #080b10; }
+.stage { display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; }
+.stage img { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+.message {
+  display: grid;
+  justify-items: center;
+  gap: 15px;
+  margin-inline: 18px;
+  padding: 20px;
+  max-width: 29rem;
+  text-align: center;
+  color: #ccd6e6;
+  line-height: 1.65;
+  font-size: .92rem;
+}
+.message p { margin: 0; }
+.message strong { color: #ecf2fc; font: 700 2.2rem ui-monospace, monospace; letter-spacing: .13em; }
+.screen-icon { position: relative; width: 43px; height: 30px; border: 1.5px solid #8fa9cb; border-radius: 6px; }
+.screen-icon::after { content: ""; position: absolute; bottom: -7px; left: 12px; right: 12px; border-bottom: 1.5px solid #8fa9cb; }
+.viewer-controls {
+  position: absolute;
+  inset-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  gap: 6px;
+  pointer-events: none;
+  transition: opacity 160ms ease, visibility 160ms;
+}
+.viewer-dock {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 5px;
+  border-radius: 6px;
+  background: #0b1019ed;
+}
+.viewer-dock h1 { margin: 0 6px; font-size: 1rem; letter-spacing: -.05em; font-weight: 750; }
+.performance {
+  padding: 0 5px;
+  color: var(--theme-light);
+  font-weight: 650;
+  font-size: .8rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.performance small { font-size: .7rem; }
+.theme-select, .fullscreen {
+  min-height: 44px;
+  padding: 4px 9px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  font: 650 .8rem system-ui, sans-serif;
+  color: var(--theme-light);
+  background: var(--theme-dark);
+  cursor: pointer;
+}
+.fullscreen { display: inline-flex; align-items: center; gap: 6px; }
+.theme-select:focus-visible, .fullscreen:focus-visible { outline: 2px solid var(--theme-light); outline-offset: 2px; }
+.expand-icon { width: 12px; height: 12px; border: 1.5px solid currentColor; border-radius: 2px; }
+.fullscreen-message { padding: 6px 9px; border-radius: 9px; color: #dde5f1; background: #152033; font-size: .78rem; }
+.controls-hidden .viewer-controls { opacity: 0; visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { .viewer-controls { transition: none; } }

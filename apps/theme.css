@@ -1,0 +1,17 @@
+:root {
+  --theme-color: #2454a2;
+  --theme-light: #dceaff;
+  --theme-dark: #142748;
+}
+
+:root[data-theme="graphite"] {
+  --theme-color: #414751;
+  --theme-light: #e8ebee;
+  --theme-dark: #252930;
+}
+
+:root[data-theme="violet"] {
+  --theme-color: #65419a;
+  --theme-light: #f0e5fc;
+  --theme-dark: #342344;
+}
