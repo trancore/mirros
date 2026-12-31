@@ -7,13 +7,14 @@ use std::{
 
 use axum::{
     Json, Router,
-    body::Bytes,
+    body::{Body, Bytes},
     extract::{ConnectInfo, Query, Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use futures_util::stream;
 use serde::{Deserialize, Serialize};
 use tower_http::services::{ServeDir, ServeFile};
 
@@ -174,9 +175,21 @@ async fn finish(State(lan): State<Lan>, Json(body): Json<PairToken>) -> Response
     }
 }
 
+const JPEG_STREAM: &str = "application/vnd.mirrors.frames";
+
 #[derive(Deserialize)]
 struct FrameQuery {
     after: Option<u64>,
+}
+
+fn viewer_token(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .filter_map(|cookie| cookie.trim().split_once('='))
+        .find_map(|(name, token)| (name == COOKIE).then_some(token))
 }
 
 async fn frame(
@@ -184,53 +197,115 @@ async fn frame(
     headers: HeaderMap,
     Query(query): Query<FrameQuery>,
 ) -> Response {
-    let token = headers
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(';'))
-        .filter_map(|cookie| cookie.trim().split_once('='))
-        .find_map(|(name, token)| (name == COOKIE).then_some(token));
+    let token = viewer_token(&headers);
     let mut changes = lan.changed.subscribe();
-    let deadline = tokio::time::Instant::now() + Duration::from_millis(180);
+    if headers
+        .get(header::ACCEPT)
+        .is_some_and(|accept| accept == JPEG_STREAM)
+    {
+        if let Err(status) = latest_frame(&lan, token, None) {
+            return status.into_response();
+        }
+        let Some(token) = token.map(str::to_owned) else {
+            return StatusCode::UNAUTHORIZED.into_response();
+        };
+        let body = stream::unfold(
+            (lan, token, changes, None),
+            |(lan, token, mut changes, mut after)| async move {
+                let frame = wait_for_frame(
+                    &lan,
+                    Some(&token),
+                    after,
+                    &mut changes,
+                    Duration::from_millis(500),
+                )
+                .await;
+                let chunk = match frame {
+                    Ok(Some((sequence, jpeg))) => {
+                        after = Some(sequence);
+                        let length = u32::try_from(jpeg.len()).ok()?;
+                        let mut packet = Vec::with_capacity(4 + jpeg.len());
+                        packet.extend_from_slice(&length.to_be_bytes());
+                        packet.extend_from_slice(&jpeg);
+                        Bytes::from(packet)
+                    }
+                    Ok(None) => Bytes::from_static(&[0, 0, 0, 0]),
+                    Err(_) => return None,
+                };
+                Some((
+                    Ok::<_, std::convert::Infallible>(chunk),
+                    (lan, token, changes, after),
+                ))
+            },
+        );
+        return (
+            [(header::CONTENT_TYPE, JPEG_STREAM)],
+            Body::from_stream(body),
+        )
+            .into_response();
+    }
+    match wait_for_frame(
+        &lan,
+        token,
+        query.after,
+        &mut changes,
+        Duration::from_millis(180),
+    )
+    .await
+    {
+        Ok(Some((sequence, jpeg))) => (
+            [
+                (header::CONTENT_TYPE.as_str(), "image/jpeg".to_string()),
+                ("x-frame-sequence", sequence.to_string()),
+            ],
+            jpeg,
+        )
+            .into_response(),
+        Ok(None) => StatusCode::NO_CONTENT.into_response(),
+        Err(status) => status.into_response(),
+    }
+}
+
+async fn wait_for_frame(
+    lan: &Lan,
+    token: Option<&str>,
+    after: Option<u64>,
+    changes: &mut tokio::sync::watch::Receiver<()>,
+    timeout: Duration,
+) -> Result<Option<(u64, Bytes)>, StatusCode> {
+    let deadline = tokio::time::Instant::now() + timeout;
     loop {
-        if let Some(response) = frame_response(&lan, token, query.after) {
-            return response;
+        if let Some(frame) = latest_frame(lan, token, after)? {
+            return Ok(Some(frame));
         }
         if tokio::time::timeout_at(deadline, changes.changed())
             .await
             .is_err()
         {
-            return frame_response(&lan, token, query.after)
-                .unwrap_or_else(|| StatusCode::NO_CONTENT.into_response());
+            return latest_frame(lan, token, after);
         }
     }
 }
 
-fn frame_response(lan: &Lan, token: Option<&str>, after: Option<u64>) -> Option<Response> {
-    // Keep the authorization lock until the frame has been selected.
+fn latest_frame(
+    lan: &Lan,
+    token: Option<&str>,
+    after: Option<u64>,
+) -> Result<Option<(u64, Bytes)>, StatusCode> {
+    // Recheck authorization on every frame, including after a stream has opened.
     let pairing = lan.pairing.lock().unwrap();
     if !token.is_some_and(|token| pairing.authorized(token)) {
-        return Some(StatusCode::UNAUTHORIZED.into_response());
+        return Err(StatusCode::UNAUTHORIZED);
     }
     let frames = lan.frames.lock().unwrap();
     if !frames.active {
-        return Some(StatusCode::CONFLICT.into_response());
+        return Err(StatusCode::CONFLICT);
     }
-    frames
+    Ok(frames
         .latest
         .as_ref()
         .filter(|(sequence, _)| after != Some(*sequence))
-        .map(|(sequence, jpeg)| {
-            (
-                [
-                    (header::CONTENT_TYPE.as_str(), "image/jpeg".to_string()),
-                    ("x-frame-sequence", sequence.to_string()),
-                ],
-                jpeg.clone(),
-            )
-                .into_response()
-        })
+        .cloned())
 }
 
 async fn boundary(State(lan): State<Lan>, request: Request, next: Next) -> Response {

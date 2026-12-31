@@ -18,6 +18,7 @@
     { value: 'low', label: '低速Wi-Fi', fps: '20', detail: '最大960 px' },
     { value: 'standard', label: '標準', fps: '30', detail: '最大1280 px' },
     { value: 'high', label: 'なめらか', fps: '60', detail: '最大1280 px' },
+    { value: 'fast', label: '軽量', fps: '60', detail: '最大960 px' },
   ];
   let quality = $state('standard');
   let qr = $state<{ image: string } | null>(null);
