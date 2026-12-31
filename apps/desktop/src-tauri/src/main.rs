@@ -7,6 +7,8 @@ mod cert;
 #[cfg(windows)]
 mod desktop;
 #[cfg(windows)]
+mod jpeg;
+#[cfg(windows)]
 mod platform;
 
 #[cfg(windows)]

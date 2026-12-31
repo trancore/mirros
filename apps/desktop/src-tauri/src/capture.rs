@@ -7,7 +7,7 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT},
 };
 
-use image::{ImageBuffer, Rgba, codecs::jpeg::JpegEncoder, imageops::FilterType};
+use crate::jpeg::JpegEncoder;
 use mirrors_lan::{Error, Lan};
 use windows_capture::{
     capture::{Context, GraphicsCaptureApiHandler},
@@ -58,6 +58,11 @@ impl Quality {
                 interval: Duration::from_nanos(16_666_667),
                 jpeg: 72,
             }),
+            "fast" => Ok(Self {
+                edge: 960,
+                interval: Duration::from_nanos(16_666_667),
+                jpeg: 65,
+            }),
             "low" => Ok(Self {
                 edge: 960,
                 interval: Duration::from_millis(50),
@@ -74,6 +79,7 @@ pub struct JpegCapture {
     quality: Quality,
     next: Instant,
     pixels: Vec<u8>,
+    encoder: JpegEncoder,
 }
 
 impl Drop for JpegCapture {
@@ -95,6 +101,7 @@ impl GraphicsCaptureApiHandler for JpegCapture {
             quality,
             next: Instant::now(),
             pixels: Vec::new(),
+            encoder: JpegEncoder::default(),
         })
     }
 
@@ -116,19 +123,9 @@ impl GraphicsCaptureApiHandler for JpegCapture {
         }
         let buffer = frame.buffer()?;
         let pixels = buffer.as_nopadding_buffer(&mut self.pixels);
-        let source = ImageBuffer::<Rgba<u8>, _>::from_raw(width, height, pixels)
-            .ok_or("Invalid capture buffer dimensions")?;
-        let edge = width.max(height);
-        let mut jpeg = Vec::new();
-        let mut encoder = JpegEncoder::new_with_quality(&mut jpeg, self.quality.jpeg);
-        if edge > self.quality.edge {
-            let width = (width * self.quality.edge / edge).max(1);
-            let height = (height * self.quality.edge / edge).max(1);
-            let resized = image::imageops::resize(&source, width, height, FilterType::Triangle);
-            encoder.encode_image(&resized)?;
-        } else {
-            encoder.encode_image(&source)?;
-        }
+        let jpeg =
+            self.encoder
+                .encode(pixels, width, height, self.quality.edge, self.quality.jpeg)?;
         self.target.publish(self.generation, jpeg);
         Ok(())
     }
